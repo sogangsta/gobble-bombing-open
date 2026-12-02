@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#14111a">
 <title>Gobble Bombing</title>
-<meta name="description" content="Two crews of street monsters. One hustler's table. Bigger monsters go over smaller ones. Get three in a row.">
+<meta name="description" content="Two crews of street monsters on a hustler's table. Bigger monsters go over smaller ones. Three on top in a row takes the table.">
 <link rel="preload" href="assets/fonts/permanent-marker-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -15,12 +16,13 @@
 <main id="viewport" aria-label="Game table">
   <div id="stage">
     <img id="bg" alt="" draggable="false">
+    <div id="pool" aria-hidden="true"></div>
     <div id="radioGlow" aria-hidden="true"></div>
     <svg id="tablesvg" aria-hidden="true">
       <defs>
         <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
           <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n"/>
-          <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -2.2 1.5" result="m"/>
+          <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -2.2 1.6" result="m"/>
           <feComposite in="SourceGraphic" in2="m" operator="in"/>
         </filter>
         <filter id="overspray" x="-20%" y="-20%" width="140%" height="140%">
@@ -40,63 +42,73 @@
 <div id="grain" aria-hidden="true"></div>
 
 <header id="hud" hidden>
-  <div id="turnSign" class="card tape" role="status" aria-live="polite">
+  <div id="turnSign" class="card" role="status" aria-live="polite">
     <img id="turnFace" alt="">
-    <span id="turnText">Your move</span>
+    <span class="ts">
+      <span id="turnText">Your move</span>
+      <small id="score">Slappers 0, Darned 0</small>
+    </span>
   </div>
-  <div id="tally" class="card">
-    <span class="tl"><b>Slappers</b> <i id="t0"></i></span>
-    <span class="tl"><b>Darned</b> <i id="t1"></i></span>
-  </div>
-  <nav id="tabs" aria-label="Game controls">
-    <button id="bMenu" class="scrap">Menu</button>
-    <button id="bSound" class="scrap" aria-pressed="false">Sound on</button>
-    <button id="bSpeed" class="scrap">Speed 1×</button>
-  </nav>
-  <p id="dj" class="tapeStrip" aria-live="polite"></p>
+  <button id="bMenu" class="scrap" style="--rot:2.4deg">Menu</button>
+  <p id="dj" aria-live="polite"></p>
 </header>
 
 <section id="menu" aria-label="Start a game">
   <img id="logo" src="assets/title.webp" alt="Gobble Bombing">
-  <p class="pitch">Two crews. One hustler's table. Bigger monsters go over smaller ones. First to three in a row runs the block.</p>
+  <p class="pitch">Bigger monsters go over smaller ones. Get three of yours on top in a row and the table's yours.</p>
   <div class="row big">
-    <button class="scrap go" data-mode="cpu">Play the computer</button>
-    <button class="scrap go" data-mode="local">Two players, one phone</button>
+    <button class="scrap go" data-mode="cpu" style="--rot:-2.3deg;--tape-l:18%">Play the computer</button>
+    <button class="scrap go" data-mode="local" style="--rot:1.1deg;--tape-l:62%">Two players, one phone</button>
+    <button id="bResume" class="scrap" style="--rot:-0.7deg;--tape-l:40%" hidden>Back to the table</button>
   </div>
-  <fieldset class="row">
-    <legend>Your crew</legend>
-    <button class="chip" data-crew="0" aria-pressed="true">Slappers</button>
-    <button class="chip" data-crew="1" aria-pressed="false">The Darned</button>
-  </fieldset>
-  <fieldset class="row">
-    <legend>Computer plays</legend>
-    <button class="chip" data-level="easy" aria-pressed="false">Easy</button>
-    <button class="chip" data-level="medium" aria-pressed="true">Medium</button>
-    <button class="chip" data-level="hard" aria-pressed="false">Hard</button>
-  </fieldset>
-  <details class="rules">
-    <summary>How it works</summary>
+  <div class="opts">
+    <fieldset class="row">
+      <legend>Your crew</legend>
+      <button class="chip" data-crew="0" aria-pressed="true">Slappers</button>
+      <button class="chip" data-crew="1" aria-pressed="false">The Darned</button>
+    </fieldset>
+    <fieldset class="row">
+      <legend>Computer</legend>
+      <button class="chip" data-level="easy" aria-pressed="false">Easy</button>
+      <button class="chip" data-level="medium" aria-pressed="true">Medium</button>
+      <button class="chip" data-level="hard" aria-pressed="false">Hard</button>
+    </fieldset>
+    <fieldset class="row">
+      <legend>Sound</legend>
+      <button class="chip" id="mSoundOn" aria-pressed="true">On</button>
+      <button class="chip" id="mSoundOff" aria-pressed="false">Off</button>
+    </fieldset>
+    <fieldset class="row">
+      <legend>Speed</legend>
+      <button class="chip" data-speed="1" aria-pressed="true">1×</button>
+      <button class="chip" data-speed="2" aria-pressed="false">2×</button>
+      <button class="chip" data-speed="4" aria-pressed="false">4×</button>
+    </fieldset>
+  </div>
+  <details class="flyer">
+    <summary>House rules</summary>
     <ol>
-      <li>Each crew has nine monsters: three small, three medium, three large.</li>
-      <li>On your turn, put a new monster on the table or move one of yours that's already there.</li>
-      <li>A bigger monster can go over any smaller one, yours or theirs. Only the monster on top counts.</li>
-      <li>Move a monster and whatever it swallowed pops back out. If that hands your rival a row, they win.</li>
-      <li>Three of your monsters in a row, any direction, takes the table.</li>
+      <li>Nine monsters a crew: three small, three medium, three large.</li>
+      <li>Your turn: drop a new one on the table, or move one of yours already there.</li>
+      <li>Bigger goes over smaller, yours or theirs. Only the top one counts.</li>
+      <li>Move a monster and whatever it ate climbs back out. If that hands them a row, they win.</li>
+      <li>Three of yours on top in a row, any direction, takes the table.</li>
     </ol>
   </details>
   <p id="loadBar" aria-live="polite">Setting up the table…</p>
 </section>
 
 <section id="panel" hidden aria-live="assertive">
-  <div class="frame">
-    <p id="caption" class="caption"></p>
+  <article class="paper">
+    <p class="mast">The Night Owl</p>
+    <p class="dateline"><span id="caption"></span><span>Late edition, 25¢</span></p>
     <h2 id="verdict"></h2>
     <p id="sub"></p>
     <div class="row">
-      <button id="bAgain" class="scrap">Run it back</button>
-      <button id="bHome" class="scrap">Back to the menu</button>
+      <button id="bAgain" class="scrap" style="--rot:-1.6deg;--tape-l:20%">Again?</button>
+      <button id="bHome" class="scrap" style="--rot:1.3deg;--tape-l:58%">Fold the table</button>
     </div>
-  </div>
+  </article>
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.15.1/gsap.min.js"></script>

@@ -35,6 +35,7 @@ let stacks = [], reserve = [];
 
 for (let c = 0; c < 2; c++) for (let s = 0; s < 3; s++) for (let i = 0; i < 3; i++) P[c][s].push(new Piece(piecesLayer, c, s, i));
 const allPieces = () => P.flat(2);
+for (const p of allPieces()) { p.el.style.setProperty('--tilt', rand(-3, 3).toFixed(1) + 'deg'); p.el.style.setProperty('--b', rand(0.93, 1.06).toFixed(2)); }
 
 // ---------- Layout ----------
 function sideOf(c) { return cfg.mode === 'cpu' ? (c === cfg.humanCrew ? 0 : 1) : c; }
@@ -51,14 +52,28 @@ function crewPos(c, s, n) {
 }
 function cellPos(i, s) { const [x, y] = table.cellCenter(i); return { x, y, h: table.pieceHeight(s, i) }; }
 
+// The camera can crop a little off the sides on phones (the table corners
+// are expendable) and punch in on captures.
+const cam = { z: 1, cx: 0, cy: 0 };
+function setCam() {
+  stage.style.transform = `translate(${ox}px, ${oy}px) scale(${k}) translate(${cam.cx}px, ${cam.cy}px) scale(${cam.z}) translate(${-cam.cx}px, ${-cam.cy}px)`;
+}
 function fit() {
   const vw = innerWidth, vh = innerHeight;
-  k = Math.min(vw / L.W, vh / L.H);
+  const crop = layoutKey === 'port' ? 56 : 0;
+  k = Math.min(vw / (L.W - crop * 2), vh / L.H);
   ox = (vw - L.W * k) / 2;
   oy = layoutKey === 'port' ? vh - L.H * k : (vh - L.H * k) / 2;
   stage.style.width = L.W + 'px'; stage.style.height = L.H + 'px';
-  stage.style.transform = `translate(${ox}px, ${oy}px) scale(${k})`;
+  setCam();
   fx.resize(L.W, L.H, k);
+}
+function punch(x, y, z = 1.07) {
+  if (reduced) return;
+  gsap.killTweensOf(cam);
+  gsap.timeline({ onUpdate: setCam })
+    .to(cam, { z, cx: x, cy: y, duration: 0.16, ease: 'power2.out', onUpdate: setCam })
+    .to(cam, { z: 1, duration: 0.7, ease: 'power2.inOut', onUpdate: setCam }, '+=0.45');
 }
 
 function applyLayout(force) {
@@ -69,6 +84,9 @@ function applyLayout(force) {
   bg.src = L.bg; $('#backdrop').style.backgroundImage = `url(${L.bg})`;
   svg.setAttribute('viewBox', `0 0 ${L.W} ${L.H}`); $('#topsvg').setAttribute('viewBox', `0 0 ${L.W} ${L.H}`);
   const rg = $('#radioGlow'); rg.style.left = L.radio[0] + 'px'; rg.style.top = L.radio[1] + 'px';
+  const [tcx, tcy] = table.toWorld(0.5, 0.55), pool = $('#pool');
+  pool.style.setProperty('--px', (tcx / L.W * 100).toFixed(1) + '%'); pool.style.setProperty('--py', (tcy / L.H * 100).toFixed(1) + '%');
+  pool.style.setProperty('--pw', key === 'port' ? '62%' : '50%'); pool.style.setProperty('--ph', key === 'port' ? '30%' : '46%');
   $('#splats').innerHTML = ''; $('#winline').innerHTML = '';
   fit(); drawGrid(); layoutAll(); clearHints();
 }
@@ -136,17 +154,18 @@ function refreshDim() {
 
 // ---------- Radio DJ ----------
 const DJ = {
-  open: ['Night shift on WGBX. Two crews, one card table, and nobody here has anywhere better to be.', 'Back of the alley, under the bulb. The crews are setting up. Keep it locked.', 'You\'re listening to the late show. Somebody just unfolded a table in the alley, and it\'s about to get ugly-cute.'],
-  eat: ['{a} just went over {b}. That\'s cold.', 'Ooh. {b} got gone over by {a}. Somebody call the buff.', '{a} swallowed {b} like a midnight slice.', 'That\'s {b} down the hatch. {a} isn\'t even sorry.', '{a} put {b} in the black book. Permanently.'],
-  own: ['{a} sits right on top of its own cousin {b}. Strategy, baby.', '{a} tucks {b} in for the night.'],
-  reveal: ['{b} slides back out, dizzy but still breathing.', 'And here comes {b}, spat out and seeing stars.'],
-  threat: ['Two in a row for {c}. Somebody better answer that.', '{c} are one move from running this table.'],
-  win: ['That\'s the night. {c} run this table.', 'Lights out. {c} took the whole block.', 'Pack it up. {c} own the alley tonight.'],
-  draw: ['Nobody\'s budging. Cops roll through, table folds. Call it even.'],
+  open: ['Two crews, one card table. Somebody\'s walking home light tonight.', 'Folding table\'s up behind the bodega. Put up or shut up.', 'Bulb\'s on in the alley. Crews, show your colours.'],
+  eat: ['{a} went over {b}. Cold.', '{b} just got gone over.', '{a} ate {b}. No receipt.', 'Somebody tell {b}\'s mother.', '{a} put {b} in the black book.'],
+  own: ['{a} sits on its own crew. Bold.', '{a} hides {b} under its coat.'],
+  reveal: ['{b} crawls back out. Seeing stars.', 'Spat out. {b} is still breathing.'],
+  threat: ['Two in a row for {c}. Somebody answer that.', '{c} are one move from the table.'],
+  win: ['Table goes to {c}.', '{c} run the block tonight.', 'Fold it up. {c} own the alley.'],
+  draw: ['Nobody budges. The table folds.'],
 };
 let djTimer = null, typeTimer = null;
 function say(kind, vars = {}) {
-  const line = pick(DJ[kind]).replace(/\{(\w)\}/g, (_, v) => vars[v] || '');
+  let line = pick(DJ[kind]).replace(/\{(\w)\}/g, (_, v) => vars[v] || '');
+  line = line.charAt(0).toUpperCase() + line.slice(1);
   const el = $('#dj');
   clearTimeout(djTimer); clearInterval(typeTimer);
   el.textContent = ''; gsap.to(el, { opacity: 1, duration: 0.2 });
@@ -154,10 +173,10 @@ function say(kind, vars = {}) {
   gsap.fromTo('#radioGlow', { opacity: 0.9 }, { opacity: 0, duration: 1.8, ease: 'power2.out' });
   if (reduced) el.textContent = line;
   else { let i = 0; typeTimer = setInterval(() => { el.textContent = line.slice(0, ++i); if (i >= line.length) clearInterval(typeTimer); }, 22); }
-  djTimer = setTimeout(() => gsap.to(el, { opacity: 0, duration: 0.6 }), 5200);
+  djTimer = setTimeout(() => gsap.to(el, { opacity: 0, duration: 0.6 }), 3800);
 }
 const nameOf = (p) => CREWS[p.crew].names[p.size];
-const crewName = (c) => CREWS[c].name;
+const crewName = (c) => c === 1 ? 'the Darned' : 'the Slappers';
 
 // ---------- HUD ----------
 function setTurnSign() {
@@ -166,23 +185,22 @@ function setTurnSign() {
   $('#turnFace').src = spriteUrl(c, 2, 'idle');
   let t;
   if (cfg.mode === 'cpu') t = c === cfg.humanCrew ? 'Your move' : 'Computer\'s thinking';
-  else t = `${CREWS[c].short}, your move`;
+  else t = c === 0 ? 'Slappers\' move' : 'Darned\'s move';
   $('#turnText').textContent = t;
   gsap.fromTo(ts, { rotation: -6, scale: 1.08 }, { rotation: -2, scale: 1, duration: 0.5, ease: 'elastic.out(1, 0.5)' });
 }
 function tally() {
-  const marks = (n) => n === 0 ? '0' : n > 8 ? String(n) : '|'.repeat(n);
-  $('#t0').textContent = marks(scores[0]); $('#t1').textContent = marks(scores[1]);
+  $('#score').textContent = `Slappers ${scores[0]}, Darned ${scores[1]}`;
 }
 function setSpeed(v) {
   cfg.speed = v; store.set('speed', v);
   gsap.globalTimeline.timeScale(v);
-  $('#bSpeed').textContent = `Speed ${v}×`;
+  document.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === v)));
 }
 function setSound(muted) {
   cfg.muted = muted; store.set('muted', muted); setMuted(muted);
-  $('#bSound').textContent = muted ? 'Sound off' : 'Sound on';
-  $('#bSound').setAttribute('aria-pressed', String(muted));
+  $('#mSoundOn').setAttribute('aria-pressed', String(!muted));
+  $('#mSoundOff').setAttribute('aria-pressed', String(muted));
 }
 
 // ---------- Hints & selection ----------
@@ -435,7 +453,7 @@ function chomp(tl, a, v, to, onAir) {
     gsap.to(v.sq, { scale: 0.15, rotation: 260, duration: 0.16, ease: 'power3.in' });
     gsap.to(v.shd, { opacity: 0, duration: 0.1 });
   }, 'land-=0.12');
-  tl.add(() => { hide(v); gsap.set(v.shd, { opacity: 1 }); sfx('chomp'); fx.shake(0.32); stamp($('#stamps'), to.x, to.y - a.h * 1.1, 'CHOMP!', CREWS[a.crew].ink, -8, 1.1); }, 'land+=0.04')
+  tl.add(() => { hide(v); gsap.set(v.shd, { opacity: 1 }); sfx('chomp'); fx.shake(0.32); punch(to.x, to.y - a.h * 0.5); bigStamp(to.x, to.y - a.h * 1.1, 'CHOMP!', CREWS[a.crew].ink, -8, 1.1); }, 'land+=0.04')
     .to({}, { duration: 0.08 }) // hit-stop
     .to(a.sq, { scaleY: 0.86, scaleX: 1.14, duration: 0.08, yoyo: true, repeat: 3, ease: 'power1.inOut' })
     .add(() => { a.setPose('idle'); sfx('gulp'); })
@@ -457,10 +475,10 @@ function slam(tl, a, v, to, onAir) {
     .add(() => { a.setPose('gape'); }, 'land-=0.18')
     .to(v.sq, { scaleY: 0.12, scaleX: 1.8, duration: 0.06, ease: 'power4.in' }, 'land-=0.03')
     .add(() => {
-      sfx('thud', 0, 0.7); sfx('squeak', 0.02, 0.6); fx.shake(0.6);
+      sfx('thud', 0, 0.7); sfx('squeak', 0.02, 0.6); fx.shake(0.6); punch(to.x, to.y - a.h * 0.4, 1.09);
       fx.burst(to.x, to.y, 'dust', ['rgba(230,215,180,.55)', 'rgba(190,170,140,.5)'], 16, -Math.PI / 2, Math.PI * 1.8, [160, 380]);
       const b = bitsFor(v.crew); fx.burst(to.x, to.y - 10, b.kind, b.cols, 14, -Math.PI / 2, Math.PI * 1.4, [260, 560]);
-      stamp($('#stamps'), to.x, to.y - a.h * 1.15, 'FLATTENED', CREWS[a.crew].ink, 6, 0.95);
+      bigStamp(to.x, to.y - a.h * 1.15, 'FLATTENED', CREWS[a.crew].ink, 6, 0.95);
       fx.splat(to.x, to.y, table.cellWidth(v.where) * 1.15, CREWS[v.crew].ink);
     }, 'land')
     .add(() => hide(v), 'land+=0.08');
@@ -480,8 +498,8 @@ function sprayOver(tl, a, v, to, onAir) {
       const [mx, my] = mouthWorld(a);
       const dir = Math.atan2((to.y - v.h * 0.5) - my, to.x - mx);
       for (let i = 0; i < 4; i++) setTimeout(() => fx.burst(mx, my, 'spray', [CREWS[a.crew].ink, '#ffffff', CREWS[a.crew].ink], 26, dir, 0.5, [520, 900]), i * 90);
-      v.el.classList.add('painted');
-      stamp($('#stamps'), to.x, to.y - v.h * 1.2, 'GONE OVER', '#c6ff3d', -5, 0.9);
+      v.el.classList.add('painted'); punch(to.x, to.y - v.h * 0.5, 1.06);
+      bigStamp(to.x, to.y - v.h * 1.2, 'GONE OVER', '#c9ccd1', -5, 0.9);
     }, 'land+=0.45')
     .to({}, { duration: 0.55 });
   const on = cellPos(v.where, a.size);
@@ -490,6 +508,8 @@ function sprayOver(tl, a, v, to, onAir) {
   tl.add(() => { hide(v); sfx('chomp'); fx.shake(0.25); fx.splat(on.x, on.y, table.cellWidth(v.where), CREWS[a.crew].ink); }, 'land');
   squashLand(tl, a, 0.9);
 }
+
+function bigStamp(x, y, text, color, rot, size) { stamp($('#stamps'), x, y, text, color, rot, size * Math.max(1, 0.7 / k)); }
 
 function finishMove(desc, piece) {
   curTL = null; busy = false;
@@ -539,6 +559,7 @@ async function nextTurn() {
     const m = await think();
     if (st !== round || !gameOn) return;
     busy = false;
+    while (paused) { await new Promise(r => setTimeout(r, 200)); if (st !== round) return; }
     const piece = m.from < 0 ? reserve[st.turn][m.size][0] : stacks[m.from][stacks[m.from].length - 1];
     // Telegraph: lift the piece for a beat first.
     gsap.timeline().to(piece.sq, { y: -piece.h * 0.14, duration: 0.18, ease: 'back.out(3)' }).to(piece.sq, { y: 0, duration: 0.12 });
@@ -588,6 +609,7 @@ function endRound() {
     tl.to({}, { duration: 1.4 });
   } else {
     scores[w]++; tally();
+    $('#turnText').textContent = cfg.mode === 'cpu' ? (w === cfg.humanCrew ? 'You took the table' : 'Computer took it') : (w === 0 ? 'Slappers take it' : 'Darned take it');
     drawWinLine(tl, st.line, CREWS[w].ink);
     tl.add(() => { sfx('sting'); fx.shake(0.35); say('win', { c: crewName(w) }); });
     for (const p of allPieces()) {
@@ -617,7 +639,8 @@ function drawWinLine(tl, line, color) {
     return `<path class="drip" d="M${x.toFixed(0)} ${y.toFixed(0)} v${len.toFixed(0)}" stroke="${color}" stroke-width="9" stroke-linecap="round" fill="none"/>`;
   }).join('');
   g.innerHTML = `<path d="${d}" stroke="${color}" stroke-width="56" stroke-linecap="round" fill="none" opacity=".45" filter="url(#overspray)" class="ws"/>
-    <path d="${d}" stroke="#c6ff3d" stroke-width="30" stroke-linecap="round" fill="none" class="ws"/>
+    <path d="${d}" stroke="${color}" stroke-width="30" stroke-linecap="round" fill="none" class="ws"/>
+    <path d="${d}" stroke="#f3ecd9" stroke-width="6" stroke-linecap="round" fill="none" class="ws" opacity=".85" transform="translate(-4 -7)"/>
     <path d="${d}" stroke="#141116" stroke-width="5" stroke-linecap="round" fill="none" opacity=".7" class="ws" transform="translate(0 16)"/>${drips}`;
   const len = Math.hypot(x1 - x0, y1 - y0) * 1.1;
   g.querySelectorAll('.ws').forEach(p => { p.style.strokeDasharray = len; p.style.strokeDashoffset = len; });
@@ -627,20 +650,22 @@ function drawWinLine(tl, line, color) {
     .to(g.querySelectorAll('.drip'), { strokeDashoffset: 0, duration: 1.2, ease: 'power1.in', stagger: 0.12 }, 0.9);
 }
 
-const CAPTIONS = ['3:12 a.m., back of Rivington Street', 'Last call, somewhere under the el', 'After hours, off Delancey', 'Same alley, same bulb, later that night'];
+const CAPTIONS = ['Rivington St., 3:12 a.m.', 'Under the el, last call', 'Off Delancey, after hours', 'Same alley, 4 a.m.'];
 function showPanel() {
   const w = st.winner, panel = $('#panel');
   $('#caption').textContent = pick(CAPTIONS);
   const v = $('#verdict'), sub = $('#sub');
-  if (w === 2) { v.textContent = 'Nobody runs it'; v.style.setProperty('--vc', '#c9ccd1'); sub.textContent = 'The table folded before anyone got three. Call it even.'; }
+  const n = Math.ceil(moveCount / 2);
+  if (w === 2) { v.textContent = 'Table folds, nobody wins'; sub.textContent = 'Witnesses say both crews stared at each other until the bulb went out.'; }
   else {
-    v.textContent = w === 0 ? 'Slappers run the table' : 'The Darned hold the block';
-    v.style.setProperty('--vc', CREWS[w].ink);
-    if (cfg.mode === 'cpu') sub.textContent = w === cfg.humanCrew ? `You took it in ${Math.ceil(moveCount / 2)} moves.` : 'The computer took this one. Run it back?';
-    else sub.textContent = `${CREWS[w].short} took it in ${Math.ceil(moveCount / 2)} moves.`;
+    v.textContent = w === 0 ? 'Slappers take the table' : 'Darned hold the block';
+    const loser = CREWS[1 - w].short;
+    if (cfg.mode === 'cpu') sub.textContent = w === cfg.humanCrew ? `${loser} sent home in ${n} moves. Police have no comment.` : `You got hustled in ${n} moves. The table is still warm.`;
+    else sub.textContent = `${loser} sent home in ${n} moves. Police have no comment.`;
   }
   panel.hidden = false;
-  gsap.fromTo('.frame', { scale: 1.25, rotation: -8, opacity: 0 }, { scale: 1, rotation: -1.5, opacity: 1, duration: 0.45, ease: 'back.out(2)' });
+  sfx('whoosh');
+  gsap.fromTo('.paper', { scale: 0.2, rotation: -540, opacity: 0 }, { scale: 1, rotation: -2.5, opacity: 1, duration: 0.6, ease: 'power3.out' });
   $('#bAgain').focus({ preventScroll: true });
 }
 
@@ -655,17 +680,20 @@ document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click'
   initAudio(); setMuted(cfg.muted);
   const mode = b.dataset.mode;
   if (mode !== cfg.mode) scores = [0, 0];
-  cfg.mode = mode; first = 0; tally();
+  cfg.mode = mode; first = 0; tally(); paused = false; $('#bResume').hidden = true;
   $('#menu').hidden = true; $('#hud').hidden = false;
   sfx('spray', 0, 0.25);
   applyLayout(true);
   startRound();
 }));
-$('#bMenu').addEventListener('click', () => { gameOn = false; deselect(); $('#menu').hidden = false; $('#hud').hidden = true; });
-$('#bSound').addEventListener('click', () => { initAudio(); setSound(!cfg.muted); });
-$('#bSpeed').addEventListener('click', () => setSpeed(cfg.speed === 1 ? 2 : cfg.speed === 2 ? 4 : 1));
+let paused = false;
+$('#bMenu').addEventListener('click', () => { if (busy && curTL) curTL.progress(1); paused = true; deselect(); $('#bResume').hidden = false; $('#menu').hidden = false; $('#hud').hidden = true; });
+$('#bResume').addEventListener('click', () => { paused = false; $('#menu').hidden = true; $('#hud').hidden = false; });
+$('#mSoundOn').addEventListener('click', () => { initAudio(); setSound(false); sfx('pop'); });
+$('#mSoundOff').addEventListener('click', () => setSound(true));
+document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => { setSpeed(+b.dataset.speed); sfx('tick'); }));
 $('#bAgain').addEventListener('click', () => { first = 1 - first; startRound(); });
-$('#bHome').addEventListener('click', () => { $('#panel').hidden = true; gameOn = false; $('#menu').hidden = false; $('#hud').hidden = true; });
+$('#bHome').addEventListener('click', () => { $('#panel').hidden = true; gameOn = false; $('#bResume').hidden = true; $('#menu').hidden = false; $('#hud').hidden = true; });
 addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!$('#panel').hidden) return; deselect(); }
   if (e.key === ' ' && busy && curTL) { curTL.timeScale(4); e.preventDefault(); }
@@ -686,8 +714,8 @@ setSpeed(cfg.speed); setSound(cfg.muted); syncChips(); tally();
 resetModel();
 applyLayout(true);
 addEventListener('resize', () => applyLayout(false));
-preload(f => { $('#loadBar').textContent = f < 1 ? `Setting up the table… ${Math.round(f * 100)}%` : 'Pick a way to play.'; }).then(() => {
-  $('#loadBar').textContent = 'Pick a way to play.';
+preload(f => { $('#loadBar').textContent = f < 1 ? `Setting up the table… ${Math.round(f * 100)}%` : ''; }).then(() => {
+  $('#loadBar').textContent = '';
 });
 // Debug hook for automated checks.
 window.__gb = { get st() { return st; }, get busy() { return busy; }, doMove: (m) => { const piece = m.from < 0 ? reserve[st.turn][m.size][0] : stacks[m.from][stacks[m.from].length - 1]; doMove(m, piece); }, legal: () => legalMoves(st), stacks: () => stacks, cfg };
