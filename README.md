@@ -33,7 +33,7 @@ Plain HTML, CSS and JavaScript modules, no build step.
 - `js/main.js`: turn flow, input (tap or drag), capture choreography, the late-night radio DJ, the comic freeze-frame
 - `js/fx.js`: particles, screen shake, paint splats, comic stamps
 - `js/audio.js`: every sound is synthesised with Web Audio, no audio files
-- Animation: [GSAP](https://gsap.com) 3.15.1 from cdnjs
+- Animation: [GSAP](https://gsap.com) 3.15.1, bundled in `js/vendor`
 
 Run locally with any static server, e.g. `python3 -m http.server`, then open `http://localhost:8000`.
 Rules tests: `node tests/rules.test.mjs`.
